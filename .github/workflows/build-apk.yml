@@ -1,0 +1,130 @@
+name: Build Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.3"
+  GODOT_RELEASE: "stable"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Godot and Android templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_RELEASE }}-android-v1
+
+      - name: Download Godot and export templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          V="${GODOT_VERSION}-${GODOT_RELEASE}"
+          mkdir -p ~/godot && cd ~/godot
+          wget -q "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
+          unzip -q "Godot_v${V}_linux.x86_64.zip"
+          mv "Godot_v${V}_linux.x86_64" godot
+          wget -q "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}
+          mkdir -p "$T"
+          unzip -q "Godot_v${V}_export_templates.tpz" 'templates/android_*' 'templates/version.txt'
+          mv templates/* "$T"/
+          rm -rf templates *.zip *.tpz
+          ls -la "$T"
+
+      - name: Signing key (secret or cached)
+        id: keycache
+        uses: actions/cache@v4
+        with:
+          path: ~/keys
+          key: roboclean-signing-key-v1
+
+      - name: Prepare keystore and editor settings
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -e
+          mkdir -p ~/keys
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > ~/keys/release.keystore
+            echo "$KEYSTORE_PASSWORD" > ~/keys/pass
+            echo "$KEYSTORE_ALIAS" > ~/keys/alias
+          elif [ ! -f ~/keys/release.keystore ]; then
+            PASS=$(openssl rand -hex 16)
+            keytool -genkeypair -v -keystore ~/keys/release.keystore -storepass "$PASS" -keypass "$PASS" \
+              -alias roboclean -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=RoboClean, O=RoboClean, C=RU"
+            echo "$PASS" > ~/keys/pass
+            echo roboclean > ~/keys/alias
+          fi
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$HOME/keys/release.keystore" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$(cat ~/keys/alias)" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$(cat ~/keys/pass)" >> $GITHUB_ENV
+          # debug keystore (Godot проверяет его наличие даже для release)
+          keytool -genkeypair -keystore ~/keys/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug, O=Android, C=US" 2>/dev/null || true
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          mkdir -p ~/.config/godot
+          for f in editor_settings-4.tres editor_settings-${GODOT_VERSION}.tres; do
+          cat > ~/.config/godot/$f <<EOS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$SDK"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/keys/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOS
+          sed -i 's/^          //' ~/.config/godot/$f
+          done
+          cat ~/.config/godot/editor_settings-4.tres
+
+      - name: Import project
+        run: timeout 600 ~/godot/godot --headless --path . --import || true
+
+      - name: Export APK
+        run: |
+          set -e
+          mkdir -p build
+          ~/godot/godot --headless --path . --export-release "Android" build/RoboClean.apk 2>&1 | tee export.log
+          test -f build/RoboClean.apk
+          ls -la build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoboClean-apk
+          path: build/RoboClean.apk
+
+      - name: Publish release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: "Робо-Уборщик — сборка ${{ github.run_number }}"
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: |
+            APK для Android — скачай `RoboClean.apk` ниже и установи на телефон
+            (разреши установку из неизвестных источников).
+            Коммит: ${{ github.sha }}
+          files: build/RoboClean.apk

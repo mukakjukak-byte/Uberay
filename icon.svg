@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="48" fill="#ff9d2e"/>
+  <rect y="150" width="256" height="106" rx="0" fill="#e8e2d6"/>
+  <path d="M0 150h256v58c0 26-22 48-48 48H48c-26 0-48-22-48-48z" fill="#e8e2d6"/>
+  <circle cx="60" cy="196" r="7" fill="#7a5c3e"/><circle cx="196" cy="214" r="6" fill="#e23b2e"/>
+  <circle cx="210" cy="180" r="5" fill="#3fa34d"/><circle cx="44" cy="226" r="5" fill="#f4c430"/>
+  <ellipse cx="128" cy="184" rx="92" ry="34" fill="#00000033"/>
+  <ellipse cx="128" cy="168" rx="92" ry="34" fill="#2f3338"/>
+  <ellipse cx="128" cy="152" rx="92" ry="34" fill="#ffffff"/>
+  <ellipse cx="128" cy="140" rx="30" ry="12" fill="#d9dde2"/>
+  <ellipse cx="128" cy="134" rx="30" ry="12" fill="#f5f7f9"/>
+  <circle cx="128" cy="166" r="5" fill="#29d3ff"/>
+  <text x="128" y="92" font-family="Arial Black, Arial" font-weight="900" font-size="64" text-anchor="middle" fill="#ffe03a" stroke="#2a1a08" stroke-width="8" paint-order="stroke">50.447</text>
+</svg>
